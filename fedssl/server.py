@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import copy
 import math
+import os
 import random
 import time
 from pathlib import Path
@@ -10,11 +11,12 @@ from pathlib import Path
 import numpy as np
 import torch
 from torch import nn
+from tqdm import tqdm
 
 from fedssl.client import local_train
 from fedssl.config import Config
 from fedssl.data import ClientData, DeviceData
-from fedssl.metrics import MetricsWriter, evaluate, pseudo_label_scan
+from fedssl.metrics import MetricsWriter, evaluate, git_commit, pseudo_label_scan
 
 
 GLOBAL = "global"  # pseudo-labeler = the current global model, refreshed every round
@@ -58,20 +60,56 @@ def save_update(path: Path, update: dict[str, torch.Tensor]) -> None:
     torch.save({k: v.half().cpu() for k, v in update.items()}, path)
 
 
+def save_atomic(obj: object, path: Path) -> None:
+    """Write to a temp file, then rename: a crash mid-write leaves the previous file intact."""
+    tmp = path.with_suffix(".tmp")
+    with open(tmp, "wb") as f:
+        torch.save(obj, f)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+
+
+def save_checkpoint(path: Path, r: int, weights: dict[str, torch.Tensor],
+                    last_update: dict[int, dict[str, torch.Tensor]], log: MetricsWriter) -> None:
+    """Everything fedavg needs to continue after round r. Training draws only from torch's RNGs."""
+    try:
+        save_atomic({"round": r, "weights": weights, "log_size": log.size(),
+                     "last_update": {cid: {k: v.half().cpu() for k, v in u.items()} for cid, u in last_update.items()},
+                     "rng_cpu": torch.get_rng_state(),
+                     "rng_cuda": torch.cuda.get_rng_state() if torch.cuda.is_available() else None}, path)
+    except OSError as e:  # e.g. disk full or file briefly locked: keep training, the old checkpoint still stands
+        print(f"checkpoint after round {r} failed: {e}", flush=True)
+
+
 def fedavg(cfg: Config, data: DeviceData, clients: list[ClientData], schedule: list[list[int]],
            model: nn.Module, run_dir: Path, log: MetricsWriter, labeler: nn.Module | None | str = GLOBAL,
            save_history: bool = True) -> dict[str, torch.Tensor]:
     """Runs len(schedule) rounds from model's current weights. Writes one metrics line per round,
     fp16 client updates to run_dir/history every history_interval rounds, final.pt at the end.
-    labeler: GLOBAL, a fixed frozen model, or None (no pseudo-labels)."""
+    labeler: GLOBAL, a fixed frozen model, or None (no pseudo-labels).
+    Continues from run_dir/ckpt.pt if an interrupted run left one."""
     history = run_dir / "history"
     if save_history:
         history.mkdir(exist_ok=True)
     weights = copy.deepcopy(model.state_dict())
     global_copy = copy.deepcopy(model)
     last_update: dict[int, dict[str, torch.Tensor]] = {}
+    ckpt, start = run_dir / "ckpt.pt", 0
+    if ckpt.exists():
+        ck = torch.load(ckpt, map_location="cpu")
+        weights = {k: v.to(weights[k].device) for k, v in ck["weights"].items()}
+        last_update, start = ck["last_update"], ck["round"] + 1
+        torch.set_rng_state(ck["rng_cpu"])
+        if ck["rng_cuda"] is not None and torch.cuda.is_available():
+            torch.cuda.set_rng_state(ck["rng_cuda"])
+        log.truncate(ck["log_size"])
+        log.write({"resumed_after_round": ck["round"], "git_commit": git_commit()})
+        print(f"resumed after round {ck['round']}", flush=True)
 
-    for r, participants in enumerate(schedule):
+    # disable=None: no bar when output is redirected to a log file
+    bar = tqdm(schedule[start:], initial=start, total=len(schedule), desc=run_dir.name, unit="round", disable=None)
+    for r, participants in enumerate(bar, start):
         t0 = time.time()
         lr = round_lr(cfg, r)
         if labeler == GLOBAL:
@@ -97,12 +135,15 @@ def fedavg(cfg: Config, data: DeviceData, clients: list[ClientData], schedule: l
         log.write(line)
         if "eval" in line:
             k = cfg.data.forget_class
-            print(f"round {r:4d}  test_acc {line['eval']['test_acc']:.4f}  "
-                  f"class{k}_acc {line['eval']['class_acc'][k]:.4f}  {line['time']:.1f}s/round", flush=True)
+            tqdm.write(f"round {r:4d}  test_acc {line['eval']['test_acc']:.4f}  "
+                       f"class{k}_acc {line['eval']['class_acc'][k]:.4f}  {line['time']:.1f}s/round")
+        if cfg.fed.checkpoint_interval and (r + 1) % cfg.fed.checkpoint_interval == 0:
+            save_checkpoint(ckpt, r, weights, last_update, log)
 
     model.load_state_dict(weights)
-    torch.save(weights, run_dir / "final.pt")
     # client 0's last local update is what PGA needs to build its reference model
     torch.save({cid: {k: v.half().cpu() for k, v in u.items()} for cid, u in last_update.items()},
                run_dir / "last_updates.pt")
+    save_atomic(weights, run_dir / "final.pt")  # written last: its presence marks the run as finished
+    ckpt.unlink(missing_ok=True)
     return weights

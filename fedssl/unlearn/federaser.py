@@ -10,6 +10,7 @@ from pathlib import Path
 import numpy as np
 import torch
 from torch import nn
+from tqdm import tqdm
 
 from fedssl.client import local_train
 from fedssl.config import Config
@@ -41,7 +42,7 @@ def federaser(cfg: Config, data: DeviceData, clients: list[ClientData], schedule
     params = {n for n, _ in model.named_parameters()}
     rebuilt = copy.deepcopy(model)
 
-    for j, r in enumerate(stored_rounds(history)):
+    for j, r in enumerate(tqdm(stored_rounds(history), desc="federaser", unit="step", disable=None)):
         t0 = time.time()
         others = [c for c in schedule[r] if c != forget]
         old = [{k: v.to(device).float() for k, v in torch.load(history / f"r{r:04d}_c{c:02d}.pt").items() if k in params}
@@ -72,8 +73,7 @@ def federaser(cfg: Config, data: DeviceData, clients: list[ClientData], schedule
         log.write({"step": j, "round": r, "clients": others, "train": stats, "eval": ev, "bn_var_median": bn_var,
                    "time": time.time() - t0})
         k = cfg.data.forget_class
-        print(f"step {j:3d} (round {r:4d})  test_acc {ev['test_acc']:.4f}  class{k}_acc {ev['class_acc'][k]:.4f}",
-              flush=True)
+        tqdm.write(f"step {j:3d} (round {r:4d})  test_acc {ev['test_acc']:.4f}  class{k}_acc {ev['class_acc'][k]:.4f}")
 
     model.load_state_dict(weights)
     return weights

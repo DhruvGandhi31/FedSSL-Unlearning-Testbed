@@ -89,5 +89,6 @@ def pga(cfg: Config, data: DeviceData, clients: list[ClientData], schedule: list
 
     rec = copy.deepcopy(cfg)
     rec.fed.lr_schedule, rec.train.lr, rec.fed.eval_interval = "constant", u.pga_recovery_lr, 1
+    rec.fed.checkpoint_interval = 0  # a few minutes in total, and the ascent is not resumable
     rec_schedule = without_client(schedule, u.forget_client)[-u.pga_recovery_rounds:]
     return fedavg(rec, data, clients, rec_schedule, model, out_dir, log, labeler=labeler, save_history=False)

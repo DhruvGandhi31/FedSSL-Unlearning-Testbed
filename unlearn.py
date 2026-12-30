@@ -1,5 +1,6 @@
 """Unlearn the forget client from a finished run:
-python unlearn.py --run results/<name>/<run> --method retrain|federaser|pga [--labeler current|original|none|PATH]"""
+python unlearn.py --run results/<name>/<run> --method retrain|federaser|pga [--labeler current|original|none|PATH]
+Continue an interrupted retrain: add --resume <run>/unlearn/retrain-<timestamp>"""
 from __future__ import annotations
 
 import argparse
@@ -14,7 +15,7 @@ from fedssl.config import load_config, save_config
 from fedssl.data import load_data
 from fedssl.metrics import MetricsWriter, git_commit
 from fedssl.models import WideResNet
-from fedssl.server import GLOBAL, seed_everything
+from fedssl.server import GLOBAL, save_atomic, seed_everything
 from fedssl.unlearn.federaser import federaser
 from fedssl.unlearn.pga import pga
 from fedssl.unlearn.retrain import retrain
@@ -39,7 +40,10 @@ def main() -> None:
     parser.add_argument("--method", required=True, choices=["retrain", "federaser", "pga"])
     parser.add_argument("--labeler", default="current",
                         help="pseudo-labeler for calibration/recovery: current | original | none | PATH")
+    parser.add_argument("--resume", help="interrupted retrain output directory with a ckpt.pt")
     args = parser.parse_args()
+    if args.resume and (args.method != "retrain" or not (Path(args.resume) / "ckpt.pt").exists()):
+        parser.error("--resume needs --method retrain and a directory containing ckpt.pt")
     if args.method == "retrain" and args.labeler != "current":
         parser.error("retrain always pseudo-labels with its own global model")
 
@@ -51,9 +55,12 @@ def main() -> None:
 
     tag = args.method if args.method == "retrain" else f"{args.method}-{Path(args.labeler).stem}"
     out_dir = run_dir / "unlearn" / f"{tag}-{time.strftime('%Y%m%d-%H%M%S')}"
-    out_dir.mkdir(parents=True)
-    save_config(cfg, out_dir / "config.yaml")
-    (out_dir / "args.json").write_text(json.dumps(vars(args)))
+    if args.resume:
+        out_dir = Path(args.resume)
+    else:
+        out_dir.mkdir(parents=True)
+        save_config(cfg, out_dir / "config.yaml")
+        (out_dir / "args.json").write_text(json.dumps(vars(args)))
 
     data, clients = load_data(cfg.data, device)
     schedule = json.loads((run_dir / "schedule.json").read_text())
@@ -62,8 +69,9 @@ def main() -> None:
     labeler = resolve_labeler(args.labeler, run_dir, cfg.train.bn_momentum, device)
 
     log = MetricsWriter(out_dir / "metrics.jsonl")
-    log.write({"header": True, "git_commit": git_commit(), "method": args.method, "labeler": args.labeler,
-               "source_run": str(run_dir), "started": time.strftime("%Y-%m-%dT%H:%M:%S")})
+    if not args.resume:
+        log.write({"header": True, "git_commit": git_commit(), "method": args.method, "labeler": args.labeler,
+                   "source_run": str(run_dir), "started": time.strftime("%Y-%m-%dT%H:%M:%S")})
     print(f"out dir: {out_dir}", flush=True)
     t0 = time.time()
     if args.method == "retrain":
@@ -73,7 +81,7 @@ def main() -> None:
     else:
         weights = pga(cfg, data, clients, schedule, load("final.pt"), load("last_updates.pt"),
                       model, out_dir, log, labeler)
-    torch.save(weights, out_dir / "final.pt")
+    save_atomic(weights, out_dir / "final.pt")
     log.close()
     print(f"done in {(time.time() - t0) / 60:.1f} min", flush=True)
 

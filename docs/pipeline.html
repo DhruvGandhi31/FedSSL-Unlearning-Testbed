@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Unlearning a client from a semi-supervised federation</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&family=Noto+Serif:ital@0;1&family=Noto+Sans+KR:wght@400;500;600&family=Noto+Serif+KR:wght@400&family=Noto+Sans+TC:wght@400;500;600&family=Noto+Serif+TC:wght@400&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:   #f5f5f5;   /* white-smoke */
+      --color-ink:     #2d3142;   /* jet-black */
+      --color-muted:   #4f5d75;   /* blue-slate */
+      --color-accent:  #bf4520;   /* burnt-tangerine */
+      --font-sans:     'Geist', system-ui, sans-serif;
+      --font-serif:    'Instrument Serif', 'Noto Serif', 'Noto Serif KR', serif;
+      --font-mono:     'Geist Mono', ui-monospace, monospace;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      color: var(--color-ink);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 3rem 2rem;
+    }
+
+    .frame { max-width: 1200px; width: 100%; }
+    /* The SVG holds its readable width (min-width == the viewBox width, so the
+       type ramp is never silently scaled down). This wrapper lets a narrow
+       screen scroll the diagram instead of the whole page. */
+    .diagram-container { width: 100%; overflow-x: auto; }
+
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      font-weight: 500;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--color-muted);
+      margin-bottom: 0.5rem;
+    }
+
+    h1 {
+      font-family: var(--font-serif);
+      font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem);
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+      color: var(--color-ink);
+      margin-bottom: 1.5rem;
+    }
+
+    svg { width: 100%; min-width: 1000px; display: block; }
+    /* Paper has no scrollbar, so the local scroller would clip instead of
+       scroll. Let the diagram scale down to the sheet: smaller but whole
+       beats sharp but cut off. Must come after the svg rule above - a media
+       query adds no specificity, so a later plain rule would win. */
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Architecture · FedSSL unlearning</p>
+    <h1>Unlearning a client from a semi-supervised federation</h1>
+
+    <div class="diagram-container">
+      <svg viewBox="0 0 1000 508" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="pipeline-title pipeline-desc">
+<title id="pipeline-title">Unlearning a client from a semi-supervised federation</title>
+<desc id="pipeline-desc">Client 0 holds most class 0 labels and shapes the global model, whose pseudo-labels spread class 0 to clients 1 to 9; retraining, FedEraser and PGA then remove client 0 and are compared by class 0 accuracy.</desc>
+<defs><marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker><marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bf4520"/></marker></defs>
+<rect width="100%" height="100%" fill="#f5f5f5"/>
+<text x="36" y="40" fill="#5a6580" font-size="12" font-weight="500" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.08em" xml:space="preserve">1  TRAIN WITH FEDAVG</text>
+<line x1="36" y1="52" x2="476" y2="52" stroke="rgba(45,49,66,0.12)" stroke-width="1"/>
+<text x="600" y="40" fill="#5a6580" font-size="12" font-weight="500" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.08em" xml:space="preserve">2  UNLEARN CLIENT 0</text>
+<line x1="600" y1="52" x2="768" y2="52" stroke="rgba(45,49,66,0.12)" stroke-width="1"/>
+<text x="820" y="40" fill="#5a6580" font-size="12" font-weight="500" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.08em" xml:space="preserve">3  COMPARE</text>
+<line x1="820" y1="52" x2="964" y2="52" stroke="rgba(45,49,66,0.12)" stroke-width="1"/>
+<path d="M 220,124 H 392 Q 400,124 400,132 V 212" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+<rect x="276" y="100" width="64" height="16" rx="2" fill="#f5f5f5"/>
+<text x="308" y="112" fill="#5a6580" font-size="12" font-weight="400" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">UPDATES</text>
+<path d="M 220,380 H 392 Q 400,380 400,372 V 292" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+<rect x="276" y="356" width="64" height="16" rx="2" fill="#f5f5f5"/>
+<text x="308" y="368" fill="#5a6580" font-size="12" font-weight="400" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">UPDATES</text>
+<path d="M 324,252 H 136 Q 128,252 128,260 V 340" fill="none" stroke="#bf4520" stroke-width="1.8" marker-end="url(#arrow-accent)"/>
+<rect x="172" y="228" width="112" height="16" rx="2" fill="#f5f5f5"/>
+<text x="228" y="240" fill="#bf4520" font-size="12" font-weight="600" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">PSEUDO-LABELS</text>
+<path d="M 476,252 H 600" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+<rect x="480" y="228" width="112" height="16" rx="2" fill="#f5f5f5"/>
+<text x="536" y="240" fill="#5a6580" font-size="12" font-weight="400" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">SAVED UPDATES</text>
+<path d="M 476,276 H 524 Q 532,276 532,284 V 372 Q 532,380 540,380 H 600" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+<rect x="428" y="320" width="96" height="16" rx="2" fill="#f5f5f5"/>
+<text x="476" y="332" fill="#5a6580" font-size="12" font-weight="400" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">FINAL MODEL</text>
+<path d="M 768,124 H 784 Q 792,124 792,132 V 220 Q 792,228 800,228 H 820" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M 768,252 H 820" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M 768,380 H 784 Q 792,380 792,372 V 284 Q 792,276 800,276 H 820" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+<rect x="36" y="84" width="184" height="80" rx="6" fill="#f5f5f5"/>
+<rect x="36" y="84" width="184" height="80" rx="6" fill="rgba(45,49,66,0.03)" stroke="#2d3142" stroke-width="1"/>
+<text x="128" y="111" fill="#2d3142" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Client 0</text>
+<text x="128" y="131" fill="#4f5d75" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">450 of the 500</text>
+<text x="128" y="149" fill="#4f5d75" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">class 0 labels</text>
+<rect x="36" y="340" width="184" height="80" rx="6" fill="#f5f5f5"/>
+<rect x="36" y="340" width="184" height="80" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
+<text x="128" y="367" fill="#2d3142" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Clients 1–9</text>
+<text x="128" y="387" fill="#4f5d75" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">50 class 0 labels,</text>
+<text x="128" y="405" fill="#4f5d75" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">3,950 unlabeled</text>
+<rect x="324" y="212" width="152" height="80" rx="6" fill="#f5f5f5"/>
+<rect x="324" y="212" width="152" height="80" rx="6" fill="rgba(45,49,66,0.03)" stroke="#2d3142" stroke-width="1"/>
+<text x="400" y="239" fill="#2d3142" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Global model</text>
+<text x="400" y="259" fill="#4f5d75" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">200 rounds</text>
+<text x="400" y="277" fill="#4f5d75" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">client average</text>
+<rect x="600" y="84" width="168" height="80" rx="6" fill="#f5f5f5"/>
+<rect x="600" y="84" width="168" height="80" rx="6" fill="rgba(45,49,66,0.03)" stroke="#2d3142" stroke-width="1"/>
+<text x="684" y="111" fill="#2d3142" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Retrain</text>
+<text x="684" y="131" fill="#4f5d75" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">same start,</text>
+<text x="684" y="149" fill="#4f5d75" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">no client 0</text>
+<rect x="600" y="212" width="168" height="80" rx="6" fill="#f5f5f5"/>
+<rect x="600" y="212" width="168" height="80" rx="6" fill="rgba(45,49,66,0.03)" stroke="#2d3142" stroke-width="1"/>
+<text x="684" y="239" fill="#2d3142" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">FedEraser</text>
+<text x="684" y="259" fill="#4f5d75" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">replay updates,</text>
+<text x="684" y="277" fill="#4f5d75" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">recalibrate</text>
+<rect x="600" y="340" width="168" height="80" rx="6" fill="#f5f5f5"/>
+<rect x="600" y="340" width="168" height="80" rx="6" fill="rgba(45,49,66,0.03)" stroke="#2d3142" stroke-width="1"/>
+<text x="684" y="367" fill="#2d3142" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">PGA</text>
+<text x="684" y="387" fill="#4f5d75" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">ascend on client 0,</text>
+<text x="684" y="405" fill="#4f5d75" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">then recover</text>
+<rect x="820" y="204" width="144" height="96" rx="6" fill="#f5f5f5"/>
+<rect x="820" y="204" width="144" height="96" rx="6" fill="rgba(45,49,66,0.03)" stroke="#2d3142" stroke-width="1"/>
+<text x="892" y="239" fill="#2d3142" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Forget gap</text>
+<text x="892" y="259" fill="#4f5d75" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">class 0 accuracy</text>
+<text x="892" y="277" fill="#4f5d75" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">minus retrain’s</text>
+<text x="892" y="328" fill="#4f5d75" font-size="16" font-style="italic" font-family="'Instrument Serif', 'Noto Serif', serif" text-anchor="middle">0 = as if client 0</text>
+<text x="892" y="348" fill="#4f5d75" font-size="16" font-style="italic" font-family="'Instrument Serif', 'Noto Serif', serif" text-anchor="middle">had never joined</text>
+<line x1="36" y1="456" x2="964" y2="456" stroke="rgba(45,49,66,0.12)" stroke-width="1"/>
+<line x1="36" y1="480" x2="68" y2="480" stroke="#bf4520" stroke-width="1.8" marker-end="url(#arrow-accent)"/>
+<text x="80" y="484" fill="#4f5d75" font-size="12" font-family="'Geist', system-ui, sans-serif">How class 0 knowledge can enter the other clients’ training. On in the semi-supervised arm, off in the supervised control.</text>
+</svg>
+    </div>
+  </div>
+</body>
+</html>

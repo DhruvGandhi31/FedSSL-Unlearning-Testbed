@@ -8,6 +8,13 @@ It asks one question:
 
 The target output is one figure: how far each unlearning method's forget metric is from retraining, **supervised vs. semi-supervised**.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/pipeline-dark.png">
+  <img src="docs/pipeline.png" alt="Client 0 holds 450 of the 500 class 0 labels and shapes the global model through FedAvg. The global model's pseudo-labels carry class 0 knowledge into the training of clients 1 to 9. Retrain, FedEraser and PGA then unlearn client 0, and each is scored by its forget gap: class 0 accuracy minus retrain's.">
+</picture>
+
+Client 0 is the client to forget. The highlighted path is what the project tests: it is on in the semi-supervised runs and off in the supervised control.
+
 ## Status
 
 | Phase | Contents | State |
@@ -73,6 +80,7 @@ configs/      # one YAML per experiment, plus smoke.yaml
 run.py        # train a federated run
 unlearn.py    # unlearn client 0 from a finished run
 analysis/     # reads results/ only; summarize.py prints the results tables
+docs/         # pipeline diagram: HTML sources and the PNGs shown above
 tests/
 ```
 
@@ -103,8 +111,14 @@ python -m analysis.main_figure                    # figure + tables from whateve
   - retrain
   - FedEraser and PGA. The SSL arm runs each with `--labeler current` and `--labeler original`. The supervised arm runs only `current`, because with `lambda_u: 0` the labeler only affects logging.
 - **Parallel:** three chains run at once on the one GPU, because a single run leaves it 60–70% idle (Python launch-bound). This uses about 1 GB of VRAM per run.
-- **Resumable:** any step whose `final.pt` exists is skipped.
-- **Stays awake:** the script asks Windows to keep the machine awake until it exits. Closing the laptop lid can still suspend it.
+- **Resumable:** any step whose `final.pt` exists is skipped. An interrupted original or retrain continues from its last checkpoint, so a crash or restart costs at most about 5 rounds. FedEraser and PGA are short and start over.
+  - `ckpt.pt` is written every `fed.checkpoint_interval` rounds (default 5) and removed when the run finishes. It holds the global weights, each client's last update and the random state.
+  - A resumed run draws the same random numbers as an uninterrupted one (`tests/test_server.py` checks they match exactly on CPU). `metrics.jsonl` gets a `resumed_after_round` line at that point.
+  - A crashed original or retrain is retried up to twice automatically. After a reboot, rerun the command yourself.
+  - To continue a single run by hand: `python run.py --resume results/<name>/<run>`.
+- **Stays awake:** the script asks Windows to keep the machine awake until it exits. Closing the laptop lid or choosing Sleep still suspends it, and a Windows Update restart still stops it.
+- **Progress:** one bar for all steps and one per run in progress, with its latest test and class-0 accuracy. `run.py` and `unlearn.py` show a bar of their own when run directly.
+- **Stopping:** Ctrl+C ends the script and its training processes. Rerun the same command to continue.
 - **Logs:** `results/final_logs/` has `progress.log`, one log per step, and the `git diff` at launch.
 - **Outputs:** `analysis/main_figure.py` writes `results/figures/main_figure.{png,pdf}`, `main_table.md` and `main_table.csv`.
   - The **forget metric** is the forget-class test accuracy of each final model minus that of the same seed's retrain, as mean ± std over seeds.

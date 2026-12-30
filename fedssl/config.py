@@ -47,6 +47,7 @@ class FedConfig:
     lr_schedule: str = "cosine"  # "cosine" (FixMatch's 7/16-period cosine over rounds) | "constant"
     history_interval: int = 5    # store every participant's update every this many rounds (FedEraser)
     eval_interval: int = 5
+    checkpoint_interval: int = 5  # save resumable state every this many rounds; 0 = never
 
 
 @dataclass

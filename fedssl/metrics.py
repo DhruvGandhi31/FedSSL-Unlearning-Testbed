@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import torch
@@ -72,6 +73,13 @@ class MetricsWriter:
     def write(self, obj: dict) -> None:
         self.f.write(json.dumps(obj) + "\n")
         self.f.flush()
+
+    def size(self) -> int:
+        return os.fstat(self.f.fileno()).st_size
+
+    def truncate(self, size: int) -> None:
+        """Drops everything after `size` bytes: rounds logged after the checkpoint being resumed."""
+        self.f.truncate(size)
 
     def close(self) -> None:
         self.f.close()
