@@ -55,6 +55,7 @@ def pga(cfg: Config, data: DeviceData, clients: list[ClientData], schedule: list
     pool = torch.as_tensor(np.concatenate([np.concatenate([c.labeled, c.unlabeled]) for c in clients
                                            if c.cid != u.forget_client]), device=device)
     recompute_bn_stats(model, data.x_train[pool[torch.randint(len(pool), (u.federaser_bn_samples,), device=device)]])
+    torch.save(model.state_dict(), out_dir / "reference.pt")
     ref = [p.detach().clone() for p in model.parameters()]
     dists = []
     for _ in range(10):
@@ -94,6 +95,8 @@ def pga(cfg: Config, data: DeviceData, clients: list[ClientData], schedule: list
     k = cfg.data.forget_class
     print(f"ascent stopped at step {step}: forget-client acc {acc:.3f} (target {target:.3f})  "
           f"test_acc {ev['test_acc']:.4f}  class{k}_acc {ev['class_acc'][k]:.4f}", flush=True)
+
+    torch.save(model.state_dict(), out_dir / "ascent.pt")
 
     rec = copy.deepcopy(cfg)
     rec.fed.lr_schedule, rec.train.lr, rec.fed.eval_interval = "constant", u.pga_recovery_lr, 1

@@ -1,4 +1,5 @@
 import copy
+from dataclasses import replace
 
 import numpy as np
 import torch
@@ -61,3 +62,17 @@ def test_local_train_supervised_modes():
     cfg.lambda_u = 0.0
     _, stats = local_train(g, client, cfg, WideResNet(), model=model, data=data, lr=0.03)
     assert stats["loss_u"] == 0 and stats["n_unlabeled_seen"] > 0
+
+
+def test_block_class_only_affects_that_class_on_other_clients():
+    data, client, cfg = _tiny_setup()
+    g, labeler = WideResNet().state_dict(), WideResNet()
+    with torch.no_grad():
+        labeler.fc.bias[0] = 5.0  # labels everything class 0
+    run = lambda cid, block: local_train(
+        g, ClientData(cid, client.labeled, client.unlabeled), replace(cfg, block_class=block), labeler,
+        model=WideResNet(), data=data, lr=0.03)[1]
+    assert run(1, -1)["pl_count"][0] == 16 and run(1, -1)["loss_u"] > 0  # 2 steps x 8 images
+    assert run(1, 0)["pl_count"][0] == 0 and run(1, 0)["loss_u"] == 0  # blocked
+    assert run(1, 1)["pl_count"][0] == 16  # another class blocked: class 0 unaffected
+    assert run(0, 0)["pl_count"][0] == 16  # the forget client keeps its own pseudo-labels

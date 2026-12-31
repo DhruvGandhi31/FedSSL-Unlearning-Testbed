@@ -32,6 +32,7 @@ class TrainConfig:
     mu: int = 3
     lambda_u: float = 1.0      # 0 = supervised control
     threshold: float = 0.95    # FixMatch confidence threshold tau
+    block_class: int = -1      # clients other than 0 discard pseudo-labels of this class; -1 = none
     lr: float = 0.03
     momentum: float = 0.9
     weight_decay: float = 5e-4

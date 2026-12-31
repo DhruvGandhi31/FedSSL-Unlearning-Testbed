@@ -1,0 +1,21 @@
+# excl_class_ssl.yaml, but clients 1-9 discard pseudo-labels of class 1: automobile, not the forget class (placebo). Differs ONLY in block_class.
+name: excl_class90_block1
+seed: 0
+data:
+  num_clients: 10
+  alpha: 0.3
+  labeled_frac: 0.1
+  data_seed: 0
+  scenario: exclusive_class
+  forget_class: 0
+  forget_share: 0.2
+  forget_label_share: 0.9
+train:
+  local_steps: 50
+  lambda_u: 1.0
+  block_class: 1
+fed:
+  rounds: 200
+  participation: 0.5
+  history_interval: 5
+  eval_interval: 5

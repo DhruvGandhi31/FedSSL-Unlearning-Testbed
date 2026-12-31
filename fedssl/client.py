@@ -45,6 +45,8 @@ def local_train(global_weights: dict[str, torch.Tensor], client: ClientData, cfg
             with torch.no_grad(), torch.autocast(device.type, enabled=use_amp):
                 probs = torch.softmax(pseudo_labeler(weak_augment(x_u)).float(), dim=1)
             pseudo, mask = pseudo_labels(probs, cfg.threshold)
+            if cfg.block_class >= 0 and client.cid != 0:  # client 0 is always the forget client
+                mask = mask & (pseudo != cfg.block_class)
             y_hidden = data.y_train[ui]  # logging only
             pl_count += torch.bincount(pseudo[mask], minlength=NUM_CLASSES)
             pl_correct += torch.bincount(pseudo[mask & (pseudo == y_hidden)], minlength=NUM_CLASSES)
@@ -76,7 +78,7 @@ def local_train(global_weights: dict[str, torch.Tensor], client: ClientData, cfg
         "loss_u": sum_lu.item() / cfg.local_steps,
         "n_unlabeled_seen": n_seen,
         "mask_rate": pl_count.sum().item() / max(n_seen, 1),
-        "pl_count": pl_count.tolist(),      # confident pseudo-labels per predicted class
+        "pl_count": pl_count.tolist(),      # accepted pseudo-labels per predicted class
         "pl_correct": pl_correct.tolist(),  # of those, how many match the hidden true label
     }
     return update, stats

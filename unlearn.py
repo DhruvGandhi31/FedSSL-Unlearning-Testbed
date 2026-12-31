@@ -1,5 +1,5 @@
 """Unlearn the forget client from a finished run:
-python unlearn.py --run results/<name>/<run> --method retrain|federaser|pga [--labeler current|original|retrain|none|PATH]
+python unlearn.py --run results/<name>/<run> --method retrain|federaser|pga [--labeler current|original|filtered|unfiltered|retrain|none|PATH]
 Continue an interrupted retrain: add --resume <run>/unlearn/retrain-<timestamp>"""
 from __future__ import annotations
 
@@ -23,7 +23,8 @@ from fedssl.unlearn.retrain import retrain
 
 def resolve_labeler(arg: str, run_dir: Path, bn_momentum: float, device: torch.device) -> nn.Module | None | str:
     """current: the model being unlearned/rebuilt; original: the run's (contaminated) final model;
-    retrain: the run's finished retrain (clean); none: no pseudo-labels; anything else: path to a state_dict, e.g. a retrain's final.pt."""
+    filtered / unfiltered: original, with forget-class pseudo-labels dropped / allowed whatever the run's config says;
+    retrain: the run's finished retrain (clean); none: no pseudo-labels; anything else: path to a state_dict."""
     if arg == "current":
         return GLOBAL
     if arg == "none":
@@ -34,7 +35,7 @@ def resolve_labeler(arg: str, run_dir: Path, bn_momentum: float, device: torch.d
             raise FileNotFoundError(f"no finished retrain in {run_dir / 'unlearn'}")
         path = done[-1]
     else:
-        path = run_dir / "final.pt" if arg == "original" else Path(arg)
+        path = run_dir / "final.pt" if arg in ("original", "filtered", "unfiltered") else Path(arg)
     model = WideResNet(bn_momentum=bn_momentum).to(device)
     model.load_state_dict(torch.load(path, map_location=device))
     return model.eval()
@@ -45,7 +46,7 @@ def main() -> None:
     parser.add_argument("--run", required=True, help="run directory written by run.py")
     parser.add_argument("--method", required=True, choices=["retrain", "federaser", "pga"])
     parser.add_argument("--labeler", default="current",
-                        help="pseudo-labeler for calibration/recovery: current | original | retrain | none | PATH")
+                        help="pseudo-labeler for calibration/recovery: current | original | filtered | unfiltered | retrain | none | PATH")
     parser.add_argument("--resume", help="interrupted retrain output directory with a ckpt.pt")
     args = parser.parse_args()
     if args.resume and (args.method != "retrain" or not (Path(args.resume) / "ckpt.pt").exists()):
@@ -55,6 +56,8 @@ def main() -> None:
 
     run_dir = Path(args.run)
     cfg = load_config(run_dir / "config.yaml")
+    if args.labeler in ("filtered", "unfiltered"):
+        cfg.train.block_class = cfg.data.forget_class if args.labeler == "filtered" else -1
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     torch.backends.cudnn.benchmark = True
     seed_everything(cfg.seed)

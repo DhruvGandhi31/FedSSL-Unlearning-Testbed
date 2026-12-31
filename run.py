@@ -31,14 +31,19 @@ def main() -> None:
     what.add_argument("--config")
     what.add_argument("--resume", help="run directory with a ckpt.pt; uses its saved config and schedule")
     parser.add_argument("--seed", type=int, default=None, help="overrides the config's training seed")
+    parser.add_argument("--data-seed", type=int, default=None,
+                        help="another client partition; results go to results/<name>_split<N>/")
     args = parser.parse_args()
     if args.resume and not (Path(args.resume) / "ckpt.pt").exists():
         parser.error(f"no ckpt.pt in {args.resume}")
     cfg = load_config(Path(args.resume) / "config.yaml" if args.resume else args.config)
-    if args.resume and args.seed is not None:
-        parser.error("--seed comes from the saved config when resuming")
+    if args.resume and (args.seed is not None or args.data_seed is not None):
+        parser.error("the seeds come from the saved config when resuming")
     if args.seed is not None:
         cfg.seed = args.seed
+    if args.data_seed is not None:
+        cfg.data.data_seed = args.data_seed
+        cfg.name += f"_split{args.data_seed}"
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     torch.backends.cudnn.benchmark = True

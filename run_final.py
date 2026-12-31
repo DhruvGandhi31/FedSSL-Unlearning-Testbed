@@ -1,5 +1,5 @@
-"""Final experiment: original run, retrain and unlearning for the SSL and supervised arms, over seeds.
-python run_final.py [--seeds 0 1 2] [--workers 3]
+"""Every experiment in the paper: training runs, their retrains and all unlearning variants.
+python run_final.py [--stages 1 2 3 4] [--workers 3]
 Resumable: finished steps (final.pt exists) are skipped, and an interrupted original or retrain continues
 from its last checkpoint, so rerunning the same command picks up where it stopped. Ctrl+C stops everything."""
 from __future__ import annotations
@@ -18,13 +18,26 @@ from tqdm import tqdm
 
 from fedssl.config import Config, load_config
 
-ARMS = {"ssl": "configs/excl_class_ssl.yaml", "sup": "configs/excl_class_sup.yaml"}
+ARMS = {"ssl": "configs/excl_class_ssl.yaml", "sup": "configs/excl_class_sup.yaml",
+        "block0": "configs/excl_class_block0.yaml", "block1": "configs/excl_class_block1.yaml"}
 # (method, labeler). With lambda_u = 0 the labeler only affects logging, so the supervised arm runs one variant.
-METHODS = {
-    "ssl": [("retrain", "current"), ("federaser", "current"), ("federaser", "original"),
-            ("pga", "current"), ("pga", "original"), ("pga", "retrain"), ("pga", "none")],
-    "sup": [("retrain", "current"), ("federaser", "current"), ("pga", "current")],
+FEDERASER = {"ssl": [("federaser", "current"), ("federaser", "original")], "sup": [("federaser", "current")]}
+PGA = {"ssl": ["original", "filtered", "none", "current", "retrain"], "sup": ["current"],
+       "block0": ["original", "unfiltered", "none"], "block1": ["original"]}
+# (arm, training seed, data split). Stages run in this order; see docs/analysis_plan.md.
+STAGES = {
+    1: [("ssl", s, 0) for s in (0, 1, 2)] + [("sup", s, 0) for s in (0, 1, 2)] + [("block0", s, 0) for s in (0, 1, 2)],
+    2: [(a, s, 0) for s in (3, 4) for a in ("ssl", "block0", "sup")],
+    3: [(a, d - 1, d) for d in (1, 2, 3) for a in ("ssl", "block0", "sup")],
+    4: [("block1", s, 0) for s in (0, 1, 2)],
 }
+
+
+def methods(arm: str, split: int) -> list[tuple[str, str]]:
+    """FedEraser is a secondary question, so it is only run on the original data split."""
+    return [("retrain", "current"), *(FEDERASER.get(arm, []) if split == 0 else []), *(("pga", x) for x in PGA[arm])]
+
+
 LOG_DIR = Path("results/final_logs")
 STOPPED = LOG_DIR / "stopped"  # touched after Ctrl+C has ended every training process
 _print_lock = threading.Lock()
@@ -103,16 +116,18 @@ def long_step(cmd: list[str], resume_cmd: list[str], runs: tuple[Path, str], log
     return False
 
 
-def chain(arm: str, seed: int) -> None:
+def chain(arm: str, seed: int, split: int) -> None:
     """Original run, then every unlearning method on it."""
     path = ARMS[arm]
     cfg = load_config(path)
-    name = cfg.name
-    tag = f"{arm} s{seed}"
+    name = cfg.name + (f"_split{split}" if split else "")
+    tag = f"{arm} s{seed}" + (f" split{split}" if split else "")
+    log_name = tag.replace(" ", "_")
+    train_cmd = ["run.py", "--config", path, "--seed", str(seed)] + (["--data-seed", str(split)] if split else [])
     run = finished_run(name, seed)
     if run is None:
-        if not long_step(["run.py", "--config", path, "--seed", str(seed)], ["run.py"],
-                         (Path("results", name), f"s{seed}-*"), LOG_DIR / f"{arm}_s{seed}_original.log",
+        if not long_step(train_cmd, ["run.py"],
+                         (Path("results", name), f"s{seed}-*"), LOG_DIR / f"{log_name}_original.log",
                          f"{tag}: original", cfg):
             if stop.is_set():
                 return
@@ -123,14 +138,14 @@ def chain(arm: str, seed: int) -> None:
     else:
         say(f"{tag}: original already done ({run})")
     overall.update()
-    for method, labeler in METHODS[arm]:
+    for method, labeler in methods(arm, split):
         what = f"{method}/{labeler}"
         if unlearn_done(run, method, labeler):
             say(f"{tag}: {what} already done")
             overall.update()
             continue
         cmd = ["unlearn.py", "--run", str(run), "--method", method]
-        log = LOG_DIR / f"{arm}_s{seed}_{method}_{labeler}.log"
+        log = LOG_DIR / f"{log_name}_{method}_{labeler}.log"
         if method == "retrain":
             ok = long_step(cmd, cmd, (run / "unlearn", "retrain-*"), log, f"{tag}: {what}", cfg)
         else:
@@ -148,13 +163,15 @@ def chain(arm: str, seed: int) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--seeds", type=int, nargs="+", default=[0, 1, 2])
+    parser.add_argument("--stages", type=int, nargs="+", default=sorted(STAGES), choices=sorted(STAGES))
     parser.add_argument("--workers", type=int, default=3, help="chains run in parallel on the one GPU")
-    parser.add_argument("--smoke", action="store_true", help="use configs/smoke.yaml (ssl arm only)")
+    parser.add_argument("--smoke", action="store_true", help="run every step once on configs/smoke.yaml")
     args = parser.parse_args()
     if args.smoke:
-        ARMS.clear()
-        ARMS["ssl"] = "configs/smoke.yaml"
+        STAGES.clear()
+        STAGES[1] = [("ssl", 100, 0), ("ssl", 100, 1), ("sup", 101, 0), ("block0", 102, 0)]
+        args.stages = [1]
+        ARMS.update({arm: "configs/smoke.yaml" for arm in ARMS})
 
     LOG_DIR.mkdir(parents=True, exist_ok=True)
     # Two launches would train into the same run directories. The bound port is this launch's lock (freed on
@@ -164,8 +181,8 @@ def main() -> None:
         lock.bind(("127.0.0.1", 47613))
     except OSError:
         sys.exit("run_final.py is already running")
-    for path in ARMS.values():
-        for ck in Path("results", load_config(path).name).rglob("ckpt.pt"):
+    for path in set(ARMS.values()):
+        for ck in Path("results").glob(f"{load_config(path).name}*/**/ckpt.pt"):
             wrote = (ck.parent / "metrics.jsonl").stat().st_mtime
             if time.time() - wrote < 120 and not (STOPPED.exists() and STOPPED.stat().st_mtime >= wrote):
                 sys.exit(f"{ck.parent} was written in the last 2 minutes: a training process may still be alive. "
@@ -173,30 +190,30 @@ def main() -> None:
     if sys.platform == "win32":  # keep the machine awake until this process exits (ES_CONTINUOUS | ES_SYSTEM_REQUIRED)
         import ctypes
         ctypes.windll.kernel32.SetThreadExecutionState(0x80000001)
+        ctypes.windll.kernel32.SetConsoleCtrlHandler(None, False)  # accept Ctrl+C however this was launched
     # The code the runs used: HEAD is in each metrics.jsonl header; record any uncommitted changes too.
     diff = subprocess.run(["git", "diff"], capture_output=True, text=True, encoding="utf-8").stdout
     (LOG_DIR / f"launch-{time.strftime('%Y%m%d-%H%M%S')}.diff").write_text(diff, encoding="utf-8")
 
-    # Seed-major order: both arms of a seed finish before the next seed's chains start.
+    todo = [job for stage in args.stages for job in STAGES[stage]]
     jobs: queue.Queue = queue.Queue()
-    for seed in args.seeds:
-        for arm in ARMS:
-            jobs.put((arm, seed))
-    say(f"start: seeds {args.seeds}, {args.workers} workers, uncommitted diff {len(diff)} chars")
+    for job in todo:
+        jobs.put(job)
+    say(f"start: stages {args.stages}, {args.workers} workers, uncommitted diff {len(diff)} chars")
 
     def worker() -> None:
         while not stop.is_set():
             try:
-                arm, seed = jobs.get_nowait()
+                job = jobs.get_nowait()
             except queue.Empty:
                 return
             try:
-                chain(arm, seed)
+                chain(*job)
             except Exception as e:  # keep the other chains going
-                say(f"{arm} s{seed}: CRASHED {e!r}")
+                say(f"{job}: CRASHED {e!r}")
 
     global overall
-    overall = tqdm(total=sum(1 + len(METHODS[arm]) for arm in ARMS) * len(args.seeds), desc="all steps", unit="step",
+    overall = tqdm(total=sum(1 + len(methods(arm, split)) for arm, _, split in todo), desc="all steps", unit="step",
                    bar_format="{desc}: {percentage:3.0f}%|{bar}| {n_fmt}/{total_fmt} [{elapsed}]")
     threads = [threading.Thread(target=worker) for _ in range(args.workers)]
     for t in threads:
