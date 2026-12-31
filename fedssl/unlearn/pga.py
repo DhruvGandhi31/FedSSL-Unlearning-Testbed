@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 from pathlib import Path
 
+import numpy as np
 import torch
 import torch.nn.functional as F
 from torch import nn
@@ -12,7 +13,7 @@ from torch import nn
 from fedssl.config import Config
 from fedssl.data import NUM_CLASSES, ClientData, DeviceData
 from fedssl.metrics import MetricsWriter, accuracy_on, evaluate
-from fedssl.models import WideResNet
+from fedssl.models import WideResNet, recompute_bn_stats
 from fedssl.server import GLOBAL, fedavg, without_client
 from fedssl.ssl import weak_augment
 
@@ -45,8 +46,15 @@ def pga(cfg: Config, data: DeviceData, clients: list[ClientData], schedule: list
     rounds_in = [r for r, s in enumerate(schedule) if u.forget_client in s]
     if not rounds_in:
         raise ValueError(f"client {u.forget_client} never participated; nothing to unlearn")
-    model.load_state_dict(reference_weights(final_weights, last_updates[u.forget_client],
-                                            len(schedule[rounds_in[-1]])))
+    # Parameters only: subtracting BatchNorm variance deltas can go negative, and one negative variance
+    # breaks the model. The stats are re-estimated on the remaining clients' data instead.
+    names = {n for n, _ in model.named_parameters()}
+    model.load_state_dict(reference_weights(
+        final_weights, {k: v for k, v in last_updates[u.forget_client].items() if k in names},
+        len(schedule[rounds_in[-1]])))
+    pool = torch.as_tensor(np.concatenate([np.concatenate([c.labeled, c.unlabeled]) for c in clients
+                                           if c.cid != u.forget_client]), device=device)
+    recompute_bn_stats(model, data.x_train[pool[torch.randint(len(pool), (u.federaser_bn_samples,), device=device)]])
     ref = [p.detach().clone() for p in model.parameters()]
     dists = []
     for _ in range(10):

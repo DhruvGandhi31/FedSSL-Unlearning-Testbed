@@ -54,7 +54,7 @@ class FedConfig:
 class UnlearnConfig:
     forget_client: int = 0
     federaser_calib_ratio: float = 0.5  # calibration local steps = ratio * train.local_steps
-    federaser_bn_samples: int = 5000    # images from each step's participants used to re-estimate BN stats
+    federaser_bn_samples: int = 5000    # images used to re-estimate BN stats (also for PGA's reference model)
     pga_lr: float = 1e-4                # one step at 1e-2 already collapses WRN-28-2 (test acc 0.55 -> 0.13)
     pga_steps: int = 200                # max ascent steps
     pga_stop: str = "matched"           # "matched": forget-client acc <= the reference model's test acc

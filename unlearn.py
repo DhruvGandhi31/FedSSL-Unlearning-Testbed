@@ -1,5 +1,5 @@
 """Unlearn the forget client from a finished run:
-python unlearn.py --run results/<name>/<run> --method retrain|federaser|pga [--labeler current|original|none|PATH]
+python unlearn.py --run results/<name>/<run> --method retrain|federaser|pga [--labeler current|original|retrain|none|PATH]
 Continue an interrupted retrain: add --resume <run>/unlearn/retrain-<timestamp>"""
 from __future__ import annotations
 
@@ -23,12 +23,18 @@ from fedssl.unlearn.retrain import retrain
 
 def resolve_labeler(arg: str, run_dir: Path, bn_momentum: float, device: torch.device) -> nn.Module | None | str:
     """current: the model being unlearned/rebuilt; original: the run's (contaminated) final model;
-    none: no pseudo-labels; anything else: path to a state_dict, e.g. a retrain's final.pt."""
+    retrain: the run's finished retrain (clean); none: no pseudo-labels; anything else: path to a state_dict, e.g. a retrain's final.pt."""
     if arg == "current":
         return GLOBAL
     if arg == "none":
         return None
-    path = run_dir / "final.pt" if arg == "original" else Path(arg)
+    if arg == "retrain":
+        done = [d / "final.pt" for d in sorted((run_dir / "unlearn").glob("retrain-*")) if (d / "final.pt").exists()]
+        if not done:
+            raise FileNotFoundError(f"no finished retrain in {run_dir / 'unlearn'}")
+        path = done[-1]
+    else:
+        path = run_dir / "final.pt" if arg == "original" else Path(arg)
     model = WideResNet(bn_momentum=bn_momentum).to(device)
     model.load_state_dict(torch.load(path, map_location=device))
     return model.eval()
@@ -39,7 +45,7 @@ def main() -> None:
     parser.add_argument("--run", required=True, help="run directory written by run.py")
     parser.add_argument("--method", required=True, choices=["retrain", "federaser", "pga"])
     parser.add_argument("--labeler", default="current",
-                        help="pseudo-labeler for calibration/recovery: current | original | none | PATH")
+                        help="pseudo-labeler for calibration/recovery: current | original | retrain | none | PATH")
     parser.add_argument("--resume", help="interrupted retrain output directory with a ckpt.pt")
     args = parser.parse_args()
     if args.resume and (args.method != "retrain" or not (Path(args.resume) / "ckpt.pt").exists()):

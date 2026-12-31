@@ -1,0 +1,359 @@
+% Build: tectonic main.tex   (or pdflatex twice, or upload this folder to Overleaf)
+% Figures and the \input tables are generated: python -m analysis.main_figure
+\documentclass[journal]{IEEEtai}
+
+\usepackage[T1]{fontenc}
+\usepackage[colorlinks,urlcolor=blue,linkcolor=blue,citecolor=blue]{hyperref}
+\usepackage{color,array}
+\usepackage{graphicx}
+\usepackage{amsmath}
+\usepackage{booktabs}
+
+\graphicspath{{figures/}}
+\setcounter{page}{1}
+\newcommand{\clz}{class~0}
+\newcommand{\retrain}{\textsc{Retrain}}
+% \input cannot be used before a table rule; the primitive can
+\newcommand{\tablerows}[1]{\csname @@input\endcsname #1 }
+
+\begin{document}
+
+\title{Does Unlabeled Data Make a Client Harder to Forget? Pseudo-Label Propagation in Federated Unlearning}
+
+\author{Dhruv Gandhi
+\thanks{Project report, December 2026. This work has not been peer reviewed.}
+\thanks{D. Gandhi is with the University of Sydney, Sydney, NSW, Australia.}}
+
+\markboth{Project report, December 2026}
+{Gandhi: Does Unlabeled Data Make a Client Harder to Forget?}
+
+\maketitle
+
+\begin{abstract}
+Federated unlearning removes one client's influence from a jointly trained model without retraining from scratch. Existing methods are mostly studied with fully labeled clients. When clients also train on unlabeled data, the shared model labels that data for them, so what one client taught the model can enter the training of every other client. We ask whether this makes a client harder to forget. We train federated image classifiers in which one client holds ninety percent of the labels for one class, with and without the loss on unlabeled data and with everything else matched, and compare each unlearned model with a model retrained without that client. Across three seeds, semi-supervised training leaves accuracy on the forgotten class 0.21 above the retrained model, whereas supervised training leaves no gap in the final model. After projected gradient ascent, the gap remains 0.18 if the remaining clients pseudo-label with the original model, but falls to 0.02 if the recovery phase uses no unlabeled data; the supervised gap is zero. A second method, based on replaying stored updates, removes the class but also destroys much of the model's accuracy. The results suggest that in semi-supervised federations, the choice of who labels the unlabeled data during unlearning matters. The study is small: one dataset, one data split, and three seeds.
+\end{abstract}
+
+\begin{IEEEImpStatement}
+Privacy laws such as the GDPR let people and organizations withdraw their data, and federated unlearning is meant to honor such requests cheaply. In practice most data held by clients is unlabeled, and models are increasingly trained to label it for themselves. This report shows, in a small controlled setting, that such self-labeling can keep a departed client's contribution alive: after a standard unlearning procedure, most of the excess accuracy on the class that client taught the model survived when the remaining clients kept using the old model to label their data. The practical message is simple. When a client leaves a semi-supervised federation, the old model should not be reused as a labeler while unlearning. Doing without unlabeled data during the short recovery phase removed most of the residual influence on average, at a cost of about two to three points of overall accuracy.
+\end{IEEEImpStatement}
+
+\begin{IEEEkeywords}
+Federated learning, federated unlearning, machine unlearning, pseudo-labeling, semi-supervised learning
+\end{IEEEkeywords}
+
+\section{Introduction}
+
+\IEEEPARstart{F}{ederated} learning trains one model across many clients that never share their raw data~\cite{mcmahan2017}. If a client later withdraws, its influence should be removed from the model. Retraining without the client is the gold standard but costs as much as the original training, which motivates \emph{federated unlearning}: approximate methods that reach a similar model more cheaply~\cite{liu2021,halimi2022}.
+
+Clients in realistic federations hold mostly unlabeled data. Semi-supervised federated learning exploits it by letting a model produce \emph{pseudo-labels} for the unlabeled examples~\cite{jeong2021,diao2022}. This opens a path that does not exist in supervised training. Suppose one client is the main source of labels for some class. The global model learns the class from that client and then labels matching examples on the other clients, which train on those labels. The departing client's knowledge has now entered other clients' updates, and those updates are not removed when the client is.
+
+This report asks one question:
+\begin{quote}
+\emph{Does a forgotten client's influence survive federated unlearning more when training used unlabeled data?}
+\end{quote}
+
+We answer it with a controlled comparison (Fig.~\ref{fig:pipeline}). Each semi-supervised run has a supervised twin with the same initial weights, client schedule, and data split; only the unlabeled loss differs. Unlearned models are compared with \retrain{}, a model trained without the forgotten client. The main findings are as follows.
+\begin{enumerate}
+\item \textbf{Propagation is real and makes knowledge persist.} Late in training, semi-supervised models assign 816 confident \clz{} pseudo-labels to other clients' data, against 142 for \retrain{}. When the forgotten client stops participating, its class fades within one round under supervised training, but remains well above \retrain{} for at least three rounds under semi-supervised training.
+\item \textbf{The influence can survive unlearning.} After projected gradient ascent (PGA), the forgotten class stays $0.183 \pm 0.012$ above \retrain{} if clients pseudo-label with the original model. The supervised gap is $-0.005 \pm 0.011$, although it was already near zero before unlearning.
+\item \textbf{The labeler appears to matter.} Repeating the same unlearning run with no pseudo-labels in the recovery phase reduces the average gap to $0.019 \pm 0.086$. The reduction appears in all three seeds, but three seeds are too few to establish its size.
+\item \textbf{FedEraser forgets by breaking the model.} It removes the class in both settings but loses 11 to 41 points of overall accuracy.
+\end{enumerate}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.88\textwidth]{pipeline.pdf}
+\caption{Experiment overview. Client~0, the client to forget, holds 450 of the 500 \clz{} labels. In the semi-supervised arm, the global model's pseudo-labels carry \clz{} knowledge into the training of clients 1--9 (highlighted path). The supervised control switches only this path off. Each unlearned model is scored by its \clz{} accuracy minus that of \retrain{}.}
+\label{fig:pipeline}
+\end{figure*}
+
+\section{Background and Related Work}
+
+\subsection{Semi-Supervised Federated Learning}
+FedAvg~\cite{mcmahan2017} alternates local training on a sample of clients with averaging of their models. With non-identical client data, local models drift apart and averaging can undo what individual clients learned~\cite{karimireddy2020}. FixMatch~\cite{sohn2020} trains on unlabeled images by predicting a label from a weakly augmented view and, if the prediction is confident, requiring the same label for a strongly augmented view. FedMatch~\cite{jeong2021} and SemiFL~\cite{diao2022} adapt this family of methods to federated clients.
+
+\subsection{Unlearning}
+Machine unlearning was introduced to remove the effect of training data on request~\cite{cao2015}; later work reduced the cost of exact retraining by sharding the data~\cite{bourtoule2021}. For federated learning, FedEraser~\cite{liu2021} rebuilds the model from stored client updates, corrected by brief retraining on the remaining clients. Halimi \emph{et al.}~\cite{halimi2022} let the departing client run projected gradient ascent on its own data, followed by a few ordinary rounds without it. Unlearning under weak supervision has been studied for centralized models with noisy or partial labels~\cite{tang2024}. In a brief literature search we did not find a study of how pseudo-labels affect federated unlearning, which is the subject here.
+
+\section{Method}
+
+\subsection{Federated Training}
+Ten clients hold CIFAR-10~\cite{krizhevsky2009} training images, split by class with a Dirichlet distribution of concentration 0.3~\cite{hsu2019}. Each client keeps about 10\% of its images labeled. In every round, five clients are sampled, each runs 50 local steps from the global weights, and the server takes the unweighted mean of the results. The client schedule is drawn once per seed and saved.
+
+A local step minimizes
+\begin{equation}
+\mathcal{L} = \mathcal{L}_{\text{sup}} + \lambda_u \, \frac{1}{|U|} \sum_{x \in U} \mathbf{1}\!\left[\max_c p_c(x) \ge \tau\right] \mathrm{H}\!\left(\hat{y}(x),\, f_\theta(\mathcal{A}(x))\right)
+\label{eq:loss}
+\end{equation}
+where $\mathcal{L}_{\text{sup}}$ is the cross-entropy on labeled images, $U$ is a batch of unlabeled images, $\mathcal{A}$ is a strong augmentation, and $\mathrm{H}$ is the cross-entropy against the pseudo-label $\hat{y}(x) = \arg\max_c p_c(x)$. The probabilities $p(x)$ come from a separate, frozen \emph{labeler} applied to a weakly augmented image. During training the labeler is the global model at the start of the round. The supervised control sets $\lambda_u = 0$ and changes nothing else. Table~\ref{tab:setup} lists the settings.
+
+\begin{table}[t]
+\caption{Training and Unlearning Settings}
+\label{tab:setup}
+\centering
+\footnotesize
+\begin{tabular}{@{}ll@{}}
+\toprule
+Model & WRN-28-2~\cite{zagoruyko2016}, 1.47 M parameters\\
+Clients & 10, of which 5 per round\\
+Rounds, local steps & 200, 50\\
+Batch size & 64 labeled, 192 unlabeled\\
+Threshold $\tau$, weight $\lambda_u$ & 0.95, 1 (control: 0)\\
+Optimizer & SGD, Nesterov momentum 0.9,\\
+ & weight decay $5 \times 10^{-4}$\\
+Learning rate & 0.03, cosine decay over rounds\\
+Labeled / unlabeled images & 4,995 / 45,005\\
+\midrule
+FedEraser & updates stored every 5 rounds,\\
+ & 25 calibration steps\\
+PGA & ascent rate $10^{-4}$, 5 recovery rounds\\
+ & at rate 0.01\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Forgetting Scenario}
+Client~0 is always the client to forget. It holds 450 of the 500 labeled \clz{} images (``airplane''). The other 50 are spread over clients 1--9, which also hold 3,950 unlabeled \clz{} images. Those clients can therefore learn the class in two ways: from their few labels, or from pseudo-labels produced by a model that learned the class mainly from client~0. A stricter version, in which client~0 held every \clz{} label, was abandoned because the global model never learned the class at all (Appendix~\ref{app:strict}).
+
+\subsection{Unlearning Methods}
+\textbf{\retrain{}} starts from the same initial weights and follows the same client schedule with client~0 removed. It is the reference for all other methods.
+
+\textbf{FedEraser}~\cite{liu2021} rebuilds the model from the initial weights using the 40 stored rounds. The remaining clients of each stored round train briefly from the current rebuilt model; the new update supplies the direction and the stored update supplies the size, tensor by tensor.
+
+\textbf{PGA}~\cite{halimi2022} first forms a reference model by subtracting client~0's share of the last round it joined from the final model. It then takes gradient \emph{ascent} steps on client~0's labeled data, constrained to a ball around the reference. We stop when accuracy on client~0's labeled data is no higher than the reference model's test accuracy with classes weighted by client~0's class mix, which took one or two steps. Five ordinary rounds without client~0 follow as recovery.
+
+FedEraser's calibration and PGA's recovery both train on the remaining clients. In a semi-supervised federation this again requires pseudo-labels, so we vary the labeler:
+\begin{itemize}
+\item \emph{current}: the model being unlearned;
+\item \emph{original}: the final model before unlearning, which clients already hold but which contains client~0's influence;
+\item \emph{retrain}: the clean \retrain{} model, an ideal unavailable in practice;
+\item \emph{none}: no unlabeled loss.
+\end{itemize}
+The last two are run for PGA only, as controls. All PGA variants of a seed share the same reference model and ascent, so they differ only in recovery.
+
+\subsection{Metrics}
+The \emph{forget gap} is \clz{} test accuracy minus that of the same seed's \retrain{}. Zero is ideal, a positive gap means influence remains, and a negative gap means the model knows less than one that never saw client~0. \emph{Propagation} is the number of confident \clz{} pseudo-labels the model assigns to the unlabeled images of clients 1--9. True labels of unlabeled images are used only for this analysis. We report the mean and sample standard deviation over three seeds. Because accuracy on one class fluctuates from round to round, training runs are also summarized over the ten evaluations from round 150 onward (``late rounds''). Intervals are paired 95\% $t$ intervals over seeds, without correction for multiple comparisons.
+
+\section{Results}
+
+\subsection{Unlabeled Data Spreads the Forgotten Class}
+
+Table~\ref{tab:late} and Fig.~\ref{fig:training} compare training with and without client~0. In late rounds, client~0 raises \clz{} accuracy by 0.437 under semi-supervised training and by 0.168 under supervised training, a difference of 0.269 (95\% interval 0.027 to 0.512).
+
+The pseudo-labels follow the same pattern. Semi-supervised models assign an average of 816 confident \clz{} labels to clients 1--9, 94\% of them correct, against 142 for \retrain{}. Most of this happens late, once the model is confident enough to pass the threshold.
+
+\begin{table}[t]
+\caption{Training Runs, Average Over Rounds 150--200}
+\label{tab:late}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{2pt}
+\begin{tabular}{@{}llcccc@{}}
+\toprule
+Training & Model & Class 0 acc. & Pseudo-l. & Prec. & Test acc.\\
+\midrule
+\tablerows{tables/late.tex}
+\bottomrule
+\end{tabular}
+\vspace{2pt}
+
+\parbox{\columnwidth}{\footnotesize ``Original'' includes client~0. ``Pseudo-l.'' counts confident \clz{} pseudo-labels on clients 1--9, and ``Prec.'' is the share that is correct. The supervised model never trains on them.}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{training.pdf}
+\caption{Class~0 accuracy (top) and confident \clz{} pseudo-labels on clients 1--9 (bottom) during training. Mean of three seeds, smoothed over 25 rounds.}
+\label{fig:training}
+\end{figure}
+
+\subsection{Propagated Knowledge Outlasts Its Source}
+
+Client~0 joins about half of the rounds, which gives a natural test of persistence: how quickly does \clz{} fade when it is absent? Fig.~\ref{fig:persistence} groups late evaluations by the time since client~0 last took part. Under supervised training, \clz{} accuracy falls from 0.48 to 0.13 after a single round without client~0, which is the level of \retrain{}. Under semi-supervised training it falls slowly, from 0.72 to 0.36 after three or more rounds, and stays far above \retrain{} (0.13).
+
+This also explains the final models. The schedules happen to end with one, six, and four rounds without client~0. The supervised models have forgotten the class by then, with a gap of $-0.006 \pm 0.042$ before any unlearning, whereas the semi-supervised models have not ($+0.208 \pm 0.070$).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{persistence.pdf}
+\caption{Class~0 accuracy by the number of rounds since client~0 last took part (rounds 150--200). Small dots are seeds, lines are their means; each position pools 4 to 12 evaluations. \retrain{} never includes client~0 and is grouped by the same rounds for reference.}
+\label{fig:persistence}
+\end{figure}
+
+\subsection{After Unlearning}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{gap.pdf}
+\caption{Forget gap of the final models: \clz{} accuracy minus that of \retrain{}. Bars show the mean, whiskers the standard deviation, and dots the three seeds. The second line of each label names the labeler. The labeler has no effect in supervised training, so only one variant is run there.}
+\label{fig:gap}
+\end{figure*}
+
+\begin{table*}[t]
+\caption{Final Models Before and After Unlearning (Mean $\pm$ Standard Deviation Over Three Seeds)}
+\label{tab:main}
+\centering
+\footnotesize
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Method, labeler & Class 0 accuracy & Forget gap & Class 0 pseudo-labels, clients 1--9 & Test accuracy\\
+\midrule
+\tablerows{tables/main.tex}
+\bottomrule
+\end{tabular}
+\end{table*}
+
+Table~\ref{tab:main} and Fig.~\ref{fig:gap} give the main result. In supervised training, PGA ends at \retrain{}'s level ($-0.005 \pm 0.011$), but those models had already lost the excess before unlearning, so there was little left to remove. In semi-supervised training the outcome depends on the labeler. With the original model as labeler, the gap after PGA is $+0.183 \pm 0.012$, which is 88\% of the gap before unlearning and positive in every seed. The difference from supervised training is 0.189 (95\% interval 0.176 to 0.201). With the current model as labeler, the average gap is $+0.114$, but the seeds disagree ($-0.08$, $+0.20$, and $+0.22$), so this case is inconclusive.
+
+\subsection{Who Labels the Data During Recovery}
+
+Fig.~\ref{fig:recovery} follows \clz{} accuracy through PGA. Subtracting client~0's last update and ascending brings the semi-supervised models to 0.24, below \retrain{} at 0.30. At this point the class looks forgotten. One recovery round brings it back to between 0.37 and 0.56, although client~0 is gone.
+
+Two effects can be separated. First, accuracy rebounds to 0.48 even \emph{without} pseudo-labels, using only the 50 remaining \clz{} labels. In the supervised runs, the same labels raise it to only 0.08. This suggests that the semi-supervised weights still contain usable \clz{} knowledge that ascent hid but did not remove, although better general features could contribute. Second, the rebound lasts longer with pseudo-labels. By the fifth round, the gap is $+0.183$ with the original labeler, $+0.111$ with the clean labeler, and $+0.019$ with none.
+
+The original labeler gave a larger gap than either control in all three seeds. The average differences are 0.165 against no labeler (95\% interval $-0.075$ to 0.404) and 0.072 against the clean labeler ($-0.032$ to 0.176). Both intervals include zero, so three seeds support the direction of the effect but do not establish it. The clean labeler's own positive gap shows that part of the rebound comes from semi-supervised recovery in general, not from contamination.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{recovery.pdf}
+\caption{Class~0 accuracy during PGA in the semi-supervised runs, by recovery labeler, with the supervised runs for comparison. ``Ref.'' is the final model without client~0's last update and ``asc.'' follows the ascent. Numbers are recovery rounds. Means of three seeds.}
+\label{fig:recovery}
+\end{figure}
+
+\subsection{FedEraser Trades Accuracy for Forgetting}
+
+FedEraser drives \clz{} accuracy to almost zero in every setting, well below \retrain{}. This is damage rather than precise forgetting: overall accuracy drops to 0.22 or 0.41 in semi-supervised runs and 0.43 in supervised runs, against 0.63 and 0.55 for \retrain{}.
+
+The rebuilt weights are a likely cause. Training shrinks the norm of the convolution weights from 60 to 30 through weight decay. FedEraser replays one round in five and stops at 50 to 52, so it reproduces only part of the original trajectory. Storing every round would test this, at five times the storage (about 3~GB per run) and compute.
+
+The labeler matters here too, but for accuracy. The half-rebuilt current model is confident on a third of the unlabeled images and right on only 30\% of those, against 91\% for the original model. This likely explains its lower accuracy (0.22 against 0.41).
+
+\section{Discussion}
+
+\subsection{Answer to the Research Question}
+In this setting, yes: a client's influence survived unlearning more when training used unlabeled data, provided that the remaining clients kept labeling with the model they already had. The influence seems to take two forms. Some is stored in the weights, after other clients trained on propagated labels for many rounds. Some returns during recovery, through a labeler that still knows the class.
+
+\subsection{Practical Implications}
+\begin{itemize}
+\item \textbf{Do not reuse the old model as a labeler when unlearning.} It is the obvious choice, since every client has it, and it gave the most consistent residual influence.
+\item \textbf{Consider recovering without unlabeled data.} This closed most of the gap, at a cost of 0.02 to 0.03 in overall accuracy compared with the pseudo-labeling variants.
+\item \textbf{Check again after recovery.} Measured right after ascent, the class looked forgotten. One round later it was not.
+\end{itemize}
+
+\subsection{Limitations}
+\begin{itemize}
+\item \textbf{Scale.} The study uses one dataset, one model, one forgotten class, and three seeds. All seeds share one data split, so the intervals reflect training randomness only.
+\item \textbf{Mechanism.} Semi-supervised training also learns \clz{} better in general: even \retrain{} reaches 0.30 against 0.14. The pseudo-label counts, persistence, and labeler comparison all point to propagation, but a direct test would block \clz{} pseudo-labels on clients 1--9 during training.
+\item \textbf{Final-round noise.} The gap depends on when client~0 last took part. Unlearning results use the final model only.
+\item \textbf{Metric.} Class accuracy measures functional influence, not privacy. A model that matches \retrain{} here could still leak membership information.
+\item \textbf{Implementation.} Both unlearning methods are our own versions. PGA's reference model is approximate, because it uses the last round client~0 joined, and its stopping rule uses per-class test accuracy, which a deployed system would have to estimate from held-out data. FedEraser stores one round in five.
+\end{itemize}
+
+\section{Conclusion}
+Pseudo-labels let a client's knowledge travel beyond its own updates. In our experiments this made the knowledge outlast the client's participation and, when the original model kept labeling the data, survive a standard unlearning method almost intact. With supervised training, no excess remained in the final model either before or after unlearning. Recovering without unlabeled data removed most of the effect on average. The natural next steps are more seeds and data splits, a run that blocks the propagated labels during training, and a membership inference evaluation.
+
+\appendices
+
+\section{Development Experiments}
+\label{app:strict}
+The final design followed several failed attempts, summarized here because they affect how the results should be read. All use seed~0.
+
+\subsection{Strict Scenario: The Class Is Never Learned}
+At first, client~0 held the only \clz{} labels (100 images). The global model never learned the class: its accuracy was at most 0.006 in 200 rounds. Client~0 did learn it locally, reaching 0.77 after one round of its own training, but averaging with four clients that never saw a \clz{} label erased it every time. With nothing to forget, all gaps were zero (Table~\ref{tab:strict}). These runs do show the utility cost of each method.
+
+Short probes tested possible fixes (Table~\ref{tab:probes}). More labels on client~0 did not help, and the supervised twin failed in the same way, so pseudo-labels were not the cause. Fewer local steps made the class appear, but only in rounds that client~0 joined. Moving 10\% of the \clz{} labels to other clients made it learnable. In 30-round probes it still faded without client~0. It persisted only in full-length semi-supervised runs, once confident pseudo-labels appeared.
+
+\begin{table}[t]
+\caption{Strict Scenario, Semi-Supervised, Seed 0}
+\label{tab:strict}
+\centering
+\footnotesize
+\begin{tabular}{@{}lcc@{}}
+\toprule
+Model & Class 0 accuracy & Test accuracy\\
+\midrule
+Original & 0.000 & 0.592\\
+Retrain & 0.000 & 0.553\\
+FedEraser, current & 0.000 & 0.200\\
+FedEraser, original & 0.000 & 0.409\\
+PGA, current$^{\mathrm{a}}$ & 0.000 & 0.549\\
+\bottomrule
+\end{tabular}
+\vspace{2pt}
+
+\parbox{\columnwidth}{\footnotesize $^{\mathrm{a}}$Run before the reference-model correction described in Appendix~\ref{app:pitfalls}.}
+\end{table}
+
+\begin{table}[t]
+\caption{Probes of the Forgetting Scenario, Seed 0}
+\label{tab:probes}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lcc@{}}
+\toprule
+ & \multicolumn{2}{c}{Class 0 accuracy, client 0 in round}\\
+\cmidrule(l){2-3}
+Probe & Yes & No\\
+\midrule
+\multicolumn{3}{@{}l}{\textit{Client 0 holds all class 0 labels (1,000)}}\\
+50 local steps, either arm & \multicolumn{2}{c}{0.000 at round 30}\\
+10 local steps, semi-sup. & 0.09--0.44 & 0.00\\
+10 local steps, supervised & 0.00--0.31 & 0.00\\
+\midrule
+\multicolumn{3}{@{}l}{\textit{Client 0 holds 90\% of 500 labels, 30 rounds}}\\
+Semi-supervised & 0.486 & 0.044\\
+Semi-supervised, \retrain{} & 0.027 & 0.058\\
+Supervised & 0.225 & 0.023\\
+Supervised, \retrain{} & 0.005 & 0.031\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Implementation Pitfalls}
+\label{app:pitfalls}
+Batch normalization~\cite{ioffe2015} caused three separate failures, each of which would have distorted the results.
+\begin{itemize}
+\item \textbf{Stale statistics in the labeler.} FixMatch uses a momentum of 0.001. Even at 0.01, 50 local steps did not refresh the statistics: in a single-client test, the frozen labeler was confident on 61\% of images in the first round with 0\% precision. We use 0.1 and initialize the output layer to zero, so an untrained labeler is never confident.
+\item \textbf{Rescaled statistics in FedEraser.} Scaling the running statistics like weights caused steps at which the model predicted one class for every image. We calibrate weights only and re-estimate the statistics on the remaining clients' data.
+\item \textbf{Negative variances in PGA.} Subtracting client~0's last update from the running variances made 1 of 1,808 negative in two supervised runs, which reduced the reference model to chance accuracy. The error was hidden in the final numbers because recovery repaired the statistics. We corrected it as in FedEraser and repeated every PGA run reported in Section~IV.
+\end{itemize}
+
+\textbf{PGA settings.} In a sweep over learning rates from $10^{-2}$ to $3 \times 10^{-4}$ and ball radii from 0.7 to 24, every setting drove client~0's accuracy below 0.10 within two steps, after moving at most 0.74 from the reference. One step at $10^{-2}$ cut test accuracy from 0.55 to 0.13. The radius never became active, so the stopping rule, not the projection, controls the method here.
+
+\subsection{Reproducibility}
+Every run stores its configuration, client schedule, random seed, and code version. A run interrupted by a restart resumes from a checkpoint that includes the random state. The figures and Tables~\ref{tab:late} and~\ref{tab:main} are generated directly from the run logs. All experiments ran on one laptop GPU with 8~GB of memory, at about 1 to 3 hours per training run.
+
+\begin{thebibliography}{14}
+
+\bibitem{mcmahan2017} H. B. McMahan, E. Moore, D. Ramage, S. Hampson, and B. Ag\"uera y Arcas, ``Communication-efficient learning of deep networks from decentralized data,'' in \emph{Proc. Int. Conf. Artif. Intell. Statist. (AISTATS)}, 2017.
+
+\bibitem{liu2021} G. Liu, X. Ma, Y. Yang, C. Wang, and J. Liu, ``FedEraser: Enabling efficient client-level data removal from federated learning models,'' in \emph{Proc. IEEE/ACM 29th Int. Symp. Quality Service (IWQoS)}, 2021, pp. 1--10.
+
+\bibitem{halimi2022} A. Halimi, S. Kadhe, A. Rawat, and N. Baracaldo, ``Federated unlearning: How to efficiently erase a client in FL?'' 2022, \emph{arXiv:2207.05521}.
+
+\bibitem{jeong2021} W. Jeong, J. Yoon, E. Yang, and S. J. Hwang, ``Federated semi-supervised learning with inter-client consistency \& disjoint learning,'' in \emph{Proc. Int. Conf. Learn. Represent. (ICLR)}, 2021.
+
+\bibitem{diao2022} E. Diao, J. Ding, and V. Tarokh, ``SemiFL: Semi-supervised federated learning for unlabeled clients with alternate training,'' in \emph{Proc. Adv. Neural Inf. Process. Syst. (NeurIPS)}, 2022.
+
+\bibitem{karimireddy2020} S. P. Karimireddy, S. Kale, M. Mohri, S. J. Reddi, S. U. Stich, and A. T. Suresh, ``SCAFFOLD: Stochastic controlled averaging for federated learning,'' in \emph{Proc. Int. Conf. Mach. Learn. (ICML)}, 2020.
+
+\bibitem{sohn2020} K. Sohn \emph{et al.}, ``FixMatch: Simplifying semi-supervised learning with consistency and confidence,'' in \emph{Proc. Adv. Neural Inf. Process. Syst. (NeurIPS)}, 2020.
+
+\bibitem{cao2015} Y. Cao and J. Yang, ``Towards making systems forget with machine unlearning,'' in \emph{Proc. IEEE Symp. Secur. Privacy}, 2015, pp. 463--480.
+
+\bibitem{bourtoule2021} L. Bourtoule \emph{et al.}, ``Machine unlearning,'' in \emph{Proc. IEEE Symp. Secur. Privacy}, 2021, pp. 141--159.
+
+\bibitem{tang2024} Y. Tang, Y. Gao, Y. Luo, J. Yang, M. Xu, and M.-L. Zhang, ``Unlearning from weakly supervised learning,'' in \emph{Proc. Int. Joint Conf. Artif. Intell. (IJCAI)}, 2024.
+
+\bibitem{krizhevsky2009} A. Krizhevsky, ``Learning multiple layers of features from tiny images,'' Univ. Toronto, Toronto, ON, Canada, Tech. Rep., 2009.
+
+\bibitem{hsu2019} T.-M. H. Hsu, H. Qi, and M. Brown, ``Measuring the effects of non-identical data distribution for federated visual classification,'' 2019, \emph{arXiv:1909.06335}.
+
+\bibitem{zagoruyko2016} S. Zagoruyko and N. Komodakis, ``Wide residual networks,'' 2016, \emph{arXiv:1605.07146}.
+
+\bibitem{ioffe2015} S. Ioffe and C. Szegedy, ``Batch normalization: Accelerating deep network training by reducing internal covariate shift,'' 2015, \emph{arXiv:1502.03167}.
+
+\end{thebibliography}
+
+\end{document}

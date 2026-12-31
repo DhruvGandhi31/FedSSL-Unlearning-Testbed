@@ -22,7 +22,7 @@ ARMS = {"ssl": "configs/excl_class_ssl.yaml", "sup": "configs/excl_class_sup.yam
 # (method, labeler). With lambda_u = 0 the labeler only affects logging, so the supervised arm runs one variant.
 METHODS = {
     "ssl": [("retrain", "current"), ("federaser", "current"), ("federaser", "original"),
-            ("pga", "current"), ("pga", "original")],
+            ("pga", "current"), ("pga", "original"), ("pga", "retrain"), ("pga", "none")],
     "sup": [("retrain", "current"), ("federaser", "current"), ("pga", "current")],
 }
 LOG_DIR = Path("results/final_logs")
